@@ -181,5 +181,7 @@ firmware instead of OVMF.
 
 ## Licence
 
-That of the C template (`LICENSE`). The runtime that is linked into the kernel is
-under the MIT licence: see `kernel/jsc-freestnd-env/`.
+That of the C template, 0BSD (`LICENSE`): do what you want with it.
+
+The runtime that is linked into the kernel is under the MIT licence. So whoever
+gives a kernel to others has to include `kernel/jsc-freestnd-env/LICENSE` with it.
