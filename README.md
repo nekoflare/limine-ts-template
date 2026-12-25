@@ -119,6 +119,8 @@ suitable to be flashed onto a USB stick or hard drive/SSD.
 Running `make run` will build the kernel and a bootable ISO (equivalent to make
 all) and then run it using `qemu` (if installed).
 
+The `run` targets use KVM if the host has it, and emulate a CPU otherwise.
+
 Running `make run-hdd` will build the kernel and a raw HDD image (equivalent to
 make all-hdd) and then run it using `qemu` (if installed).
 

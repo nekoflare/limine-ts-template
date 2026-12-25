@@ -22,9 +22,11 @@ endif
 # Default user QEMU flags. These are appended to the QEMU command calls.
 QEMUFLAGS := -m 2G
 
-# User controllable QEMU machine, CPU, and devices.
-QEMU_MACHINE := -M q35
-QEMU_CPU :=
+# User controllable QEMU machine, CPU, and devices. KVM is used if the host has
+# it, and otherwise QEMU emulates a CPU ("falling back to tcg"). Either way it
+# is one with all there is: with KVM, the host's.
+QEMU_MACHINE := -M q35 -accel kvm -accel tcg
+QEMU_CPU := -cpu max
 # Uncomment this line and comment out/remove the xHCI/USB keyboard/mouse
 # block below if the kernel does not support xHCI/USB and wants legacy
 # PS/2 keyboard and mouse instead.
