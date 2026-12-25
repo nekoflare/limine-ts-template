@@ -1,5 +1,6 @@
 // `npm run build -- [--arch ARCH] [--hdd]`: the kernel, and an image of a CD or
-// of a disk that boots it, in build/ARCH/.
+// of a disk that boots it, in build/ARCH/. `--arch web`: a directory for a web
+// server.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,9 +25,16 @@ export function options() {
                 bios: { type: "boolean", default: false },
             },
         });
-        const arch = ARCHS.find((a) => a === values.arch);
+        const targets = [...ARCHS, "web"] as const;
+        const arch = targets.find((a) => a === values.arch);
         if (arch === undefined) {
-            throw new Error(`--arch is one of ${ARCHS.join(", ")}`);
+            throw new Error(`--arch is one of ${targets.join(", ")}`);
+        }
+        if (values.bios && arch !== "x86_64") {
+            throw new Error("--bios is x86_64's");
+        }
+        if (values.hdd && arch === "web") {
+            throw new Error("There is no --hdd for the web");
         }
         return { ...values, arch, positionals };
     } catch (error) {
@@ -69,9 +77,19 @@ async function parallel<T>(items: T[], work: (item: T) => Promise<void>): Promis
     );
 }
 
+async function checkTypes(): Promise<void> {
+    await run(["node_modules/.bin/tsc", "-p", "kernel"]);
+}
+
+/** Vite, with vite.config.ts. */
+export async function vite(...args: string[]): Promise<void> {
+    await checkTypes();
+    await run(["node_modules/.bin/vite", ...args]);
+}
+
 /** TypeScript to one file of JavaScript, npm packages included, and that to C. */
 async function compileTypeScript(arch: Arch, build: string): Promise<string> {
-    await run(["node_modules/.bin/tsc", "-p", "kernel"]);
+    await checkTypes();
     const { outputFiles } = await esbuild.build({
         entryPoints: ["kernel/src/main.ts"],
         outfile: `${build}/main.js`,
@@ -209,5 +227,5 @@ export async function build(arch: Arch, hdd: boolean): Promise<string> {
 
 if (import.meta.main) {
     const { arch, hdd } = options();
-    await build(arch, hdd);
+    await (arch === "web" ? vite("build") : build(arch, hdd));
 }

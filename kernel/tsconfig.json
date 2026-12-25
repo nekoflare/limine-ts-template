@@ -11,5 +11,6 @@
     "paths": { "arch": ["./src/arch/x86_64/arch.ts"] },
     "noEmit": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/arch/web"]
 }

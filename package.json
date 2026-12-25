@@ -10,14 +10,15 @@
     "postinstall": "node scripts/install.ts",
     "build": "node scripts/build.ts",
     "start": "node scripts/start.ts",
-    "typecheck": "tsc -p kernel && tsc -p scripts",
+    "typecheck": "tsc -p kernel && tsc -p kernel/src/arch/web && tsc -p scripts",
     "clean": "node -e \"fs.rmSync('build', { recursive: true, force: true })\""
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
     "esbuild": "^0.28.2",
     "oxc-parser": "^0.161.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
   },
   "allowScripts": {
     "esbuild": false

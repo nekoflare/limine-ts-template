@@ -1,13 +1,14 @@
 // `npm start -- [--arch ARCH] [--hdd] [--bios] [-- QEMU'S OPTIONS...]`: builds
-// the image, and boots it in QEMU.
-import { build, options } from "./build.ts";
+// the image, and boots it in QEMU. `--arch web [-- VITE'S OPTIONS...]`: serves it
+// to browsers, and again whenever a file changes.
+import { build, options, vite } from "./build.ts";
 import { download } from "./download.ts";
 import { run } from "./run.ts";
 
 const { arch, hdd, bios, positionals } = options();
-if (bios && arch !== "x86_64") {
-    console.error("--bios is x86_64's");
-    process.exit(1);
+if (arch === "web") {
+    await vite(...positionals);
+    process.exit();
 }
 const image = await build(arch, hdd);
 

@@ -30,6 +30,8 @@ from `gdisk` or `gptfdisk` packages) and `mtools`.
 Assembly files with the `*.S` extension are built using the same toolchain as
 the C sources. `npm start` requires `qemu`.
 
+The `web` target requires only Node.js, `git` and a browser.
+
 ### Toolchain selection
 
 The `CC` environment variable can be used to set the C compiler. It is `clang` by
@@ -59,13 +61,29 @@ CFLAGS='-g -O2 -pipe -flto' npm run build
 The `--arch` option determines the target architecture to build the kernel and
 image for.
 
-The default is `x86_64`. Other options include: `aarch64`, `loongarch64`, and
-`riscv64`.
+The default is `x86_64`. Other options include: `aarch64`, `loongarch64`,
+`riscv64`, and `web`.
 
 For example:
 ```
 npm start -- --arch aarch64
 ```
+
+### The web
+
+The `web` target runs the same kernel in a browser, and shows its framebuffer in
+the page.
+
+Running `npm start -- --arch web` will start a [Vite](https://vite.dev) server.
+What the kernel prints is shown in the terminal, and the kernel is started again
+whenever one of its files changes. Options after a second `--` are passed on to
+`vite`, for example:
+```
+npm start -- --arch web -- --port 8080 --open
+```
+
+Running `npm run build -- --arch web` will generate `build/web/`, suitable for any
+web server that uses HTTPS and sends the headers in `vite.config.ts`.
 
 ### npm scripts
 

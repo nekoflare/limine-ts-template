@@ -7,6 +7,8 @@ kernel. It runs on [jsc-freestnd-env](https://github.com/nekoflare/jsc-freestnd-
 a runtime for JavaScript that needs no operating system: garbage collector,
 exceptions, promises, and the language's built-in objects.
 
+(On the web there is an engine, the browser's, which runs the TypeScript itself.)
+
 ## What is where?
 
 | | |
@@ -59,6 +61,24 @@ for (const { base, length, type } of limine.memmapRequest.response?.entries ?? [
 Not there: requests that change what the bootloader does (other processors, the
 paging mode, the stack's size, another entry point, the IOMMU), Flanterm's
 parameters, and the TPM's event log.
+
+## On the web
+
+`src/arch/web/` is what a computer and its bootloader are elsewhere:
+
+| | |
+|---|---|
+| `bootloader.ts` | 64 MiB of memory, and the responses to the requests of `limine.ts`, laid out in it as the protocol says |
+| `arch.ts` | the functions every `arch.ts` has, for that memory |
+| `intrinsics.ts` | `jsos:intrinsics`, with `print`, but no assembly |
+| `page.ts`, `index.html` | the screen: the kernel is in a worker, and the page draws its framebuffer 60 times a second or so |
+
+There are responses to the requests for the framebuffer, the memory map, the
+HHDM, the date, random bytes and the bootloader's name. The others have none
+(`null`). To add one, add it to `responses()` in `bootloader.ts`.
+
+Whatever is not in that memory is not mapped, as the address 0: using it throws a
+`RangeError`. There are no interrupts, so `halt()` never returns.
 
 ## What to know
 
