@@ -1,12 +1,8 @@
 import { asm } from "jsos:intrinsics";
 
-// Memory that is not JavaScript's own.
-//
-// An address is a number like any other here. Those in the higher half are
-// negative, as 64-bit integers with a sign are: 0xffff800000000000 is
-// -(2 ** 47). That way they are exact, which a number is up to 2 ** 53.
+// Addresses are signed, so that a number holds them exactly:
+// 0xffff800000000000 is -(2 ** 47).
 
-// Read a value from memory.
 export function read8(address: number): number {
     return asm.volatile("movb (%[address]), %[value]", {
         out: { value: ["=r", "u8"] },
@@ -28,7 +24,6 @@ export function read64(address: number): number {
     }).value;
 }
 
-// Write a 32-bit value to memory.
 export function write32(address: number, value: number): void {
     asm.volatile("movl %[value], (%[address])", {
         in: { address: ["r", "i64", address], value: ["r", "u32", value] },

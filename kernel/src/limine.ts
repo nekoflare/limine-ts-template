@@ -1,23 +1,11 @@
-// The Limine boot protocol, all of it that the kernel uses: what limine.h is to
-// a kernel in C, and the names are the protocol's. The specification is in
-// kernel/limine-protocol/PROTOCOL.md.
+// The Limine boot protocol (kernel/limine-protocol/PROTOCOL.md).
 //
-//     import * as limine from "./limine.ts";
-//
-//     limine.baseRevisionSupported
-//     limine.framebufferRequest.response?.framebuffers
-//
-// To add a request: its data (the assembly below), a class for its response,
-// and a line that exports it, as framebufferRequest has them.
+// To add a request: its data in the assembly below, a class for its response,
+// and an export like framebufferRequest.
 import { asm } from "jsos:intrinsics";
 import { read8, read16, read64 } from "./memory.ts";
 
-// ------------------------------------------------------------ the requests' data
-
-// The bootloader looks for the requests in the kernel's file, between two
-// markers, and writes its answers there. So they have to be data that is there
-// before anything runs, which is assembly's to make. A request is its ID (four
-// numbers), its revision, and room for the pointer to the response.
+// A request is its ID, its revision, and room for the pointer to the response.
 asm.global(`
     .pushsection .limine_requests_start, "aw"
     .quad 0xf6b8f4b39de7d1ae, 0xfab91a6940fcb9cf, 0x785c6ed015d3e316, 0x181e920a7852b9d9
@@ -35,9 +23,8 @@ limine_framebuffer_request:
     .popsection
 `);
 
-/** A request, which was made when the kernel was built. */
 export class Request<Response> {
-    /** What the bootloader responded, or null if it did not. */
+    /** null if the bootloader did not respond. */
     readonly response: Response | null;
 
     constructor(address: number, Response: new (address: number) => Response) {
@@ -46,31 +33,19 @@ export class Request<Response> {
     }
 }
 
-/** An array of pointers, as responses have them: what each of them points to. */
 function pointers<T>(address: number, count: number, T: new (address: number) => T): T[] {
     return Array.from({ length: count }, (_, i) => new T(read64(address + i * 8)));
 }
 
-// ----------------------------------------------------------------- base revision
-
 const baseRevision = asm("lea limine_base_revision(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at;
 
-/**
- * Whether the bootloader understands the base revision that the kernel asks
- * for: 6, the latest one that the specification describes. (It has set the last
- * of the three numbers to 0 then.)
- */
+/** The bootloader sets the revision we ask for to 0 if it knows it. */
 export const baseRevisionSupported: boolean = read64(baseRevision + 16) === 0;
 
-// ------------------------------------------------------------------- framebuffer
-
-/** `Framebuffer.memoryModel`: pixels are red, green and blue, where the masks say. */
 export const FRAMEBUFFER_RGB = 1;
 
-/** struct limine_framebuffer */
 export class Framebuffer {
     readonly address: number;
-    /** In pixels. */
     readonly width: number;
     readonly height: number;
     /** Bytes from one row to the next. */
@@ -78,7 +53,6 @@ export class Framebuffer {
     /** Bits per pixel. */
     readonly bpp: number;
     readonly memoryModel: number;
-    /** How many bits of a pixel a channel has, and where they begin. */
     readonly redMaskSize: number;
     readonly redMaskShift: number;
     readonly greenMaskSize: number;
@@ -102,7 +76,6 @@ export class Framebuffer {
     }
 }
 
-/** struct limine_framebuffer_response */
 export class FramebufferResponse {
     readonly revision: number;
     readonly framebuffers: readonly Framebuffer[];
@@ -113,7 +86,6 @@ export class FramebufferResponse {
     }
 }
 
-/** The framebuffers there are. */
 export const framebufferRequest = new Request(
     asm("lea limine_framebuffer_request(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
     FramebufferResponse,

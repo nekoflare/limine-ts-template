@@ -1,19 +1,14 @@
-// The kernel's entry point: what has to be there before any C can run, and
-// then kmain() (env.c). If renaming _start to something else, make sure to
-// change the linker script accordingly.
-//
-// JavaScript's numbers are doubles, which are SSE2's, and Limine leaves SSE
-// off. And as recursion in JavaScript may go deep, the stack is a bigger one
-// than Limine's, whose end is known: running out of it is a RangeError.
+// Turns SSE on, as JavaScript's numbers are doubles, and goes to kmain() on a
+// stack of our own.
 .section .text
 .globl _start
 _start:
     mov %cr0, %rax
-    and $~(1 << 2), %rax                // Not CR0.EM: there is an FPU,
-    or $(1 << 1), %rax                  // CR0.MP: and it is to be waited for.
+    and $~(1 << 2), %rax                // CR0.EM
+    or $(1 << 1), %rax                  // CR0.MP
     mov %rax, %cr0
     mov %cr4, %rax
-    or $(1 << 9 | 1 << 10), %rax        // CR4.OSFXSR and CR4.OSXMMEXCPT: SSE.
+    or $(1 << 9 | 1 << 10), %rax        // CR4.OSFXSR, CR4.OSXMMEXCPT
     mov %rax, %cr4
 
     lea stack_top(%rip), %rsp

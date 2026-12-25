@@ -1,7 +1,5 @@
-// What there has to be for TypeScript to run: jsc makes C of it, which runs on
-// the runtime in jsc-freestnd-env/ (the garbage collector, objects, strings,
-// and so on), and that needs a few things of the kernel. They are all here,
-// each in its simplest form, and are yours to make better.
+// What the runtime of compiled TypeScript (jsc-freestnd-env/) needs from the
+// kernel, each in its simplest form.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -13,10 +11,7 @@
 #include <tls.h>
 #include <value.h>
 
-// ------------------------------------------------------------------- output
-
-// The first serial port, which is there without any setting up in QEMU
-// (`make run QEMUFLAGS="-m 2G -serial stdio"` shows it).
+// The first serial port. QEMU needs no setting up of it.
 static void serial_write(const char *s, size_t n) {
     for (size_t i = 0; i < n; i++) {
         uint8_t ready;
@@ -27,7 +22,7 @@ static void serial_write(const char *s, size_t n) {
     }
 }
 
-// `print` of "jsos:intrinsics": a line of text.
+// `print` of "jsos:intrinsics".
 jsval jsos_intrinsic_print(jsval value) {
     jsval string = jsos_to_string(value);
     static char line[4096];
@@ -42,8 +37,7 @@ jsval jsos_intrinsic_print(jsval value) {
     return JS_UNDEFINED;
 }
 
-// The end: an exception that nobody caught, for example, whose message this
-// is. There is nothing to go back to.
+// The end: an exception that nobody caught, for example.
 _Noreturn void jsos_trap(const char *message) {
     serial_write(message, strlen(message));
     serial_write("\n", 1);
@@ -52,11 +46,7 @@ _Noreturn void jsos_trap(const char *message) {
     }
 }
 
-// ------------------------------------------------------------------- memory
-
-// The heap: 32 MiB of the kernel's own, a page at a time. (With the memory map
-// and higher half direct map requests of Limine it could be all of the
-// computer's.)
+// The heap: 32 MiB, a page at a time.
 #define PAGE_SIZE 4096
 #define HEAP_PAGES 8192
 
@@ -87,9 +77,7 @@ void jsos_platform_free(void *p, size_t size) {
     memset(&heap_used[first], false, size / PAGE_SIZE);
 }
 
-// ----------------------------------------------- clocks and random numbers
-
-// No clock yet, so `Date` says that it's 1970.
+// No clock yet: it's 1970.
 double jsos_platform_time_ms(void) {
     return 0;
 }
@@ -98,22 +86,16 @@ double jsos_platform_wall_ms(void) {
     return 0;
 }
 
-// Nor anything random: 0 says so. `Math.random` gives the same numbers each
-// time the kernel is booted, and so do keys made with `crypto`.
+// Nothing random yet, either: the same numbers at each boot.
 int jsos_platform_entropy(void *buffer, size_t n) {
     (void)buffer, (void)n;
     return 0;
 }
 
-// ---------------------------------------------------- thread-local variables
-
-// Compiled code and the runtime have their state in thread-local variables,
-// as there may be several worlds of JavaScript at once (threads of the
-// kernel's, say). Here it's one. The linker script says where what they are at
-// first is.
+// From the linker script: thread-local variables as they are at first.
 extern const uint8_t __tdata_start[], __tdata_end[], __tbss_end[], __tls_align[];
 
-// Libraries that are loaded later would need more of it. There are none.
+// (For libraries that are loaded later. There are none.)
 int jsos_platform_tls_room(void *at, size_t size) {
     (void)at, (void)size;
     return 0;
@@ -132,17 +114,15 @@ static void tls_init(void **low, void **high) {
         jsos_trap("There is no memory for thread-local variables");
     }
 
-    // The FS segment's base (the MSR IA32_FS_BASE) is where they're found.
+    // IA32_FS_BASE
     uintptr_t pointer = jsos_tls_block_init(&image, block);
     asm volatile ("wrmsr" :: "c"(0xc0000100), "a"((uint32_t)pointer), "d"((uint32_t)(pointer >> 32)) : "memory");
     jsos_tls_block_range(&image, pointer, low, high);
 }
 
-// -------------------------------------------------------------------- kmain
-
 extern uint8_t stack_bottom[], stack_top[];
 
-// The compiled program: src/main.ts, and all it imports.
+// src/main.ts, compiled.
 void jsos_main(void);
 
 void kmain(void) {
@@ -152,7 +132,5 @@ void kmain(void) {
 
     jsos_stack_floor(stack_bottom);
 
-    // The top level, and then what promises have left to do. If that ends, too,
-    // the kernel hangs (entry.S).
     jsos_main();
 }
