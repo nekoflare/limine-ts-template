@@ -16,7 +16,7 @@ exceptions, promises, and the language's built-in objects.
 | | |
 |---|---|
 | `kernel/src/main.ts` | the kernel, and where to begin |
-| `kernel/src/limine.ts` | the Limine boot protocol, all that the kernel uses of it: `limine.framebufferRequest.response` and so on |
+| `kernel/src/limine.ts` | the Limine boot protocol (below) |
 | `kernel/src/memory.ts` | reading and writing memory by address |
 | `kernel/src/jsos.d.ts` | what there is besides JavaScript: inline assembly, and `print` to the serial port |
 | `kernel/src/env/` | what has to be there before any TypeScript can run: the entry point in assembly, and in C a stack, a heap and thread-local variables |
@@ -25,6 +25,42 @@ Any `*.ts` file in `kernel/src/` that `main.ts` imports, directly or not, gets
 into the kernel. So do npm packages, if they need nothing of Node.js or a
 browser: `npm install` them in `kernel/`. Files in C and assembly are compiled
 and linked, too.
+
+### What the bootloader says
+
+Each request of `limine.ts` has a `response`, which is `null` if the bootloader did
+not give one:
+
+```ts
+import { print } from "jsos:intrinsics";
+import * as limine from "./limine.ts";
+
+for (const { base, length, type } of limine.memmapRequest.response?.entries ?? []) {
+    if (type === limine.MEMMAP_USABLE) {
+        print(`${length} bytes at ${base}`);
+    }
+}
+```
+
+| | |
+|---|---|
+| `bootloaderInfoRequest` | its name and version |
+| `executableCmdlineRequest` | `cmdline` of `limine.conf` |
+| `firmwareTypeRequest` | BIOS or UEFI |
+| `hhdmRequest` | where physical memory is mapped |
+| `framebufferRequest` | the framebuffers, with their modes and EDIDs |
+| `memmapRequest` | the memory map |
+| `executableFileRequest`, `moduleRequest` | the kernel's file, and those of `module_path` |
+| `executableAddressRequest` | where the kernel is in memory |
+| `rsdpRequest`, `smbiosRequest` | ACPI's and SMBIOS's tables |
+| `efiSystemTableRequest`, `efiMemmapRequest` | UEFI's |
+| `dateAtBootRequest`, `tscFrequencyRequest` | the time of day, and how fast the CPU counts |
+| `bootloaderPerformanceRequest` | how long booting took |
+| `entropyRequest` | random bytes |
+
+Not there: requests that change what the bootloader does (other processors, the
+paging mode, the stack's size, another entry point, the IOMMU), those of other
+architectures, Flanterm's parameters, and the TPM's event log.
 
 ### What to know when writing a kernel in it
 
