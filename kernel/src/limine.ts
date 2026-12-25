@@ -1,41 +1,37 @@
 import { asm } from "jsos:intrinsics";
+import { read8, read16, read64 } from "./memory.ts";
 
 // The Limine boot protocol, as far as the kernel uses it: what limine.h is to
 // a kernel in C. See the specification (kernel/limine-protocol/PROTOCOL.md)
 // for the rest.
 //
-// An address is a number like any other here. Those in the higher half are
-// negative, as 64-bit integers with a sign are: 0xffff800000000000 is -(2 **
-// 47). That way they are exact, which a number is up to 2 ** 53.
+// The requests have to be in the kernel's file, where the bootloader finds
+// them between two markers and fills in the responses. So they are data in
+// assembly, laid out as the specification has them. Another one goes with
+// these: its ID, its revision, and room for the pointer to its response.
+asm.global(`
+    .pushsection .limine_requests_start, "aw"
+    .quad 0xf6b8f4b39de7d1ae, 0xfab91a6940fcb9cf, 0x785c6ed015d3e316, 0x181e920a7852b9d9
 
-// Read a value from memory.
-export function read8(address: number): number {
-    return asm.volatile("movb (%[address]), %[value]", {
-        out: { value: ["=r", "u8"] },
-        in: { address: ["r", "i64", address] },
-    }).value;
-}
+    .section .limine_requests, "aw"
+    .balign 8
+    .globl limine_base_revision, limine_framebuffer_request
+limine_base_revision:
+    .quad 0xf9562b2d5c95a6c8, 0x6a7b384944536bdc, 6
+limine_framebuffer_request:
+    .quad 0xc7b1dd30df4c8b88, 0x0a82e883a194f07b, 0x9d5827dcd881dd75, 0xa3148604f6fab11b, 0, 0
 
-export function read16(address: number): number {
-    return asm.volatile("movw (%[address]), %[value]", {
-        out: { value: ["=r", "u16"] },
-        in: { address: ["r", "i64", address] },
-    }).value;
-}
+    .section .limine_requests_end, "aw"
+    .quad 0xadc0e0531bb10d03, 0x9572709f31764c62
+    .popsection
+`);
 
-export function read64(address: number): number {
-    return asm.volatile("movq (%[address]), %[value]", {
-        out: { value: ["=r", "i64"] },
-        in: { address: ["r", "i64", address] },
-    }).value;
-}
-
-// Write a 32-bit value to memory.
-export function write32(address: number, value: number): void {
-    asm.volatile("movl %[value], (%[address])", {
-        in: { address: ["r", "i64", address], value: ["r", "u32", value] },
-        clobber: ["memory"],
-    });
+// Whether the bootloader understands our base revision. We ask for 6, which is
+// the latest one that the specification describes; a bootloader that knows it
+// puts a 0 in its place.
+export function baseRevisionSupported(): boolean {
+    const { at } = asm("lea limine_base_revision(%%rip), %[at]", { out: { at: ["=r", "i64"] } });
+    return read64(at + 16) === 0;
 }
 
 export const LIMINE_FRAMEBUFFER_RGB = 1;
@@ -71,20 +67,17 @@ export class LimineFramebuffer {
     }
 }
 
-// The response to a request, or null if the bootloader gave none. Every
-// request has the pointer to it after its ID and its revision.
-function response(request: number): number | null {
-    const at = read64(request + 40);
-    return at === 0 ? null : at;
-}
-
-// struct limine_framebuffer_response: the framebuffers there are.
-export function framebuffers(request: number): LimineFramebuffer[] {
-    const at = response(request);
-    if (at === null) {
+// The framebuffers there are: none, too, if the bootloader did not respond.
+export function framebuffers(): LimineFramebuffer[] {
+    const { request } = asm("lea limine_framebuffer_request(%%rip), %[request]", { out: { request: ["=r", "i64"] } });
+    const response = read64(request + 40);
+    if (response === 0) {
         return [];
     }
-    const count = read64(at + 8);
-    const pointers = read64(at + 16);
+
+    // struct limine_framebuffer_response: a revision, how many there are, and
+    // an array of pointers to them.
+    const count = read64(response + 8);
+    const pointers = read64(response + 16);
     return Array.from({ length: count }, (_, i) => new LimineFramebuffer(read64(pointers + i * 8)));
 }

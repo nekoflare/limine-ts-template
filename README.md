@@ -16,7 +16,8 @@ exceptions, promises, and the language's built-in objects.
 | | |
 |---|---|
 | `kernel/src/main.ts` | the kernel, and where to begin |
-| `kernel/src/limine.ts` | the Limine boot protocol, as far as it is used |
+| `kernel/src/limine.ts` | the Limine boot protocol, as far as it is used: the requests, and what they are answered with |
+| `kernel/src/memory.ts` | reading and writing memory by address |
 | `kernel/src/jsos.d.ts` | what there is besides JavaScript: inline assembly, and `print` to the serial port |
 | `kernel/src/env/` | what has to be there before any TypeScript can run: the entry point in assembly, and in C a stack, a heap and thread-local variables |
 
@@ -28,8 +29,9 @@ and linked, too.
 ### What to know when writing a kernel in it
 
 - Instructions are inline assembly, as GNU C has it, and so is every access to
-  memory that is not JavaScript's own (`read64()` in `limine.ts`). File-scope
-  assembly makes data at fixed places, such as the Limine requests.
+  memory that is not JavaScript's own (`memory.ts`). File-scope assembly makes
+  data at fixed places: `limine.ts` has the requests that way, and is where to
+  add one.
 - A number is exact as an integer up to 2 ** 53. Addresses in the higher half
   are above that, but not if they are taken as signed: `0xffff800000000000` is
   `-(2 ** 47)`.
