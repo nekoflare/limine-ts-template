@@ -26,7 +26,7 @@ override GOALS := $(if $(filter default,$(origin MAKECMDGOALS)),$(MAKECMDGOALS),
 # Check if the architecture is supported, unless only running distclean,
 # which does not use it.
 ifneq ($(filter-out distclean,$(GOALS)),)
-    ifeq ($(filter $(ARCH),x86_64),)
+    ifeq ($(filter $(ARCH),aarch64 loongarch64 riscv64 x86_64),)
         $(error Architecture $(ARCH) not supported)
     endif
 endif
@@ -168,6 +168,38 @@ ifeq ($(ARCH),x86_64)
     override ARCH_MACRO := __x86_64__
     override ARCH_FLAGS := -m64
 endif
+ifeq ($(ARCH),aarch64)
+    override CFLAGS += \
+        -mcpu=generic \
+        -march=armv8-a \
+        -mlittle-endian \
+        -mcmodel=small
+    override LDFLAGS += \
+        -Wl,-m,aarch64elf
+    override ARCH_MACRO := __aarch64__
+endif
+ifeq ($(ARCH),riscv64)
+    override LDFLAGS += \
+        -Wl,-m,elf64lriscv
+    override ARCH_MACRO := __riscv_xlen 64
+    override ARCH_FLAGS := -mabi=lp64d -march=rv64gc
+    # LLD 9 misaligns code that is left to linker relaxation to align.
+    override MIN_LLD := 10
+    # Some linkers misalign or do not link code that is left to linker
+    # relaxation to align, so build without relaxation where they do.
+    override FAILED_LINK_RETRY_FLAGS := -Wa,-mno-relax -mno-relax
+endif
+ifeq ($(ARCH),loongarch64)
+    override CFLAGS += \
+        -mabi=lp64d \
+        -march=loongarch64
+    override LDFLAGS += \
+        -Wl,-m,elf64loongarch
+    override ARCH_MACRO := __loongarch_grlen 64
+    # Some linkers misalign or do not link code that is left to linker
+    # relaxation to align, so build without relaxation where they do.
+    override FAILED_LINK_RETRY_FLAGS := -Wa,-mno-relax -mno-relax
+endif
 
 # Check the toolchain, and add the flags that depend on it, for the goals that
 # build something.
@@ -190,6 +222,55 @@ ifneq ($(BUILD_GOALS),)
     ifeq ($(ARCH),x86_64)
         override CFLAGS += \
             $(call TCH_DRIVER_HAS_COMPILE_FLAG,CC,-fcf-protection=none)
+    endif
+    ifeq ($(ARCH),aarch64)
+        override CFLAGS += \
+            $(call TCH_DRIVER_HAS_COMPILE_FLAG,CC,-mbranch-protection=none)
+        # Clang does not take this ABI name.
+        ifneq ($(TCH_CC_IS_CLANG),yes)
+            override CFLAGS += \
+                $(call TCH_DRIVER_HAS_COMPILE_FLAG,CC,-mabi=lp64)
+        endif
+        # Only the linker can work around Cortex-A53 erratum 843419.
+        override LDFLAGS += \
+            -Wl,--fix-cortex-a53-843419
+    endif
+    ifeq ($(ARCH),riscv64)
+        # Compilers reject this ISA with control flow protection on.
+        override CFLAGS += \
+            $(call TCH_DRIVER_HAS_COMPILE_FLAG,CC,-fcf-protection=none)
+        # Name Zicsr and Zifencei only if the compiler knows them, as older
+        # ones have them in the base ISA. The whole compile is checked, as the
+        # flag is not always named when an instruction set is rejected. GNU as
+        # 2.38 and later do not have them there, unless told to follow the ISA
+        # spec that did, which older ones do not know of.
+        override CFLAGS += \
+            $(or $(call TCH_DRIVER_COMPILES_WITH,CC,-mabi=lp64d -march=rv64gc_zicsr_zifencei),$(ARCH_FLAGS) $(call TCH_DRIVER_COMPILES_WITH,CC,-Wa$(TCH_COMMA)-misa-spec=2.2))
+        # Clang called this code model "small" before the ISA's own name.
+        override CFLAGS += \
+            $(call TCH_DRIVER_FIRST_ACCEPTED_COMPILE_FLAG,CC,-mcmodel=medlow -mcmodel=small)
+        # Many cores trap unaligned accesses for the firmware to emulate.
+        # Compilers without the flag never make them.
+        override CFLAGS += \
+            $(call TCH_DRIVER_HAS_COMPILE_FLAG,CC,-mstrict-align)
+        # Keep linker relaxation away from gp, which nothing sets up. Linkers
+        # without the flag only use gp if the script defines __global_pointer$.
+        override LDFLAGS += \
+            $(call TCH_LINKER_HAS_FLAG,--no-relax-gp)
+    endif
+    ifeq ($(ARCH),loongarch64)
+        # Do not go through the GOT for external symbols where the compiler
+        # can help it. Clang had its flag before the architecture existed.
+        ifeq ($(TCH_CC_IS_CLANG),yes)
+            override CFLAGS += \
+                -fdirect-access-external-data
+        else
+            override CFLAGS += \
+                $(call TCH_DRIVER_HAS_COMPILE_FLAG,CC,-mdirect-extern-access)
+        endif
+        # Clang called this code model "small" before the ISA's own name.
+        override CFLAGS += \
+            $(call TCH_DRIVER_FIRST_ACCEPTED_COMPILE_FLAG,CC,-mcmodel=normal -mcmodel=small)
     endif
 
     # Some compilers link static PIEs even when asked for -static, so pass
@@ -268,6 +349,7 @@ obj-$(ARCH)/main.js: $(TSFILES) tsconfig.json GNUmakefile obj-$(ARCH)/TSFILES no
 	node_modules/.bin/tsc -p .
 	node_modules/.bin/esbuild src/main.ts --bundle --format=esm --platform=neutral \
 		--main-fields=module,main --target=es2022 --external:jsos:intrinsics --sourcemap \
+		--alias:arch=./src/arch/$(ARCH)/arch.ts \
 		--log-level=warning --outfile=$@
 
 # JavaScript to C.

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <limine.h>
 #include <memory.h>
+#include <arch.h>
 #include <exception.h>
 #include <gc.h>
 #include <jsstring.h>
@@ -12,14 +13,9 @@
 #include <tls.h>
 #include <value.h>
 
-// The first serial port. QEMU needs no setting up of it.
 static void serial_write(const char *s, size_t n) {
     for (size_t i = 0; i < n; i++) {
-        uint8_t ready;
-        do {
-            asm volatile ("inb %w1, %b0" : "=a"(ready) : "Nd"(0x3f8 + 5));
-        } while ((ready & (1 << 5)) == 0);
-        asm volatile ("outb %b0, %w1" :: "a"(s[i]), "Nd"(0x3f8));
+        arch_serial_write(s[i]);
     }
 }
 
@@ -42,9 +38,7 @@ jsval jsos_intrinsic_print(jsval value) {
 _Noreturn void jsos_trap(const char *message) {
     serial_write(message, strlen(message));
     serial_write("\n", 1);
-    for (;;) {
-        asm volatile ("cli; hlt");
-    }
+    arch_halt();
 }
 
 // The heap: 32 MiB, a page at a time.
@@ -83,22 +77,16 @@ extern volatile struct limine_date_at_boot_request limine_date_at_boot;
 extern volatile struct limine_tsc_frequency_request limine_tsc_frequency;
 extern volatile struct limine_entropy_request limine_entropy;
 
-static uint64_t tsc_at_boot, tsc_frequency;
+static uint64_t count_at_boot, frequency;
 static double ms_at_boot;
 static uint64_t seed[8];
 static size_t seed_count;
 
-static uint64_t rdtsc(void) {
-    uint32_t low, high;
-    asm volatile ("rdtsc" : "=a"(low), "=d"(high));
-    return (uint64_t)high << 32 | low;
-}
-
 // Copies the responses, as they are in memory that a kernel may reclaim.
 static void clock_and_seed_init(void) {
-    tsc_at_boot = rdtsc();
+    count_at_boot = arch_counter();
     if (limine_tsc_frequency.response != NULL) {
-        tsc_frequency = limine_tsc_frequency.response->frequency;
+        frequency = limine_tsc_frequency.response->frequency;
     }
     if (limine_date_at_boot.response != NULL) {
         ms_at_boot = limine_date_at_boot.response->timestamp * 1000.0;
@@ -116,7 +104,7 @@ static void clock_and_seed_init(void) {
 
 // Stands still if the bootloader could not tell the frequency.
 double jsos_platform_time_ms(void) {
-    return tsc_frequency == 0 ? 0 : (rdtsc() - tsc_at_boot) * 1000.0 / tsc_frequency;
+    return frequency == 0 ? 0 : (arch_counter() - count_at_boot) * 1000.0 / frequency;
 }
 
 double jsos_platform_wall_ms(void) {
@@ -154,9 +142,8 @@ static void tls_init(void **low, void **high) {
         jsos_trap("There is no memory for thread-local variables");
     }
 
-    // IA32_FS_BASE
     uintptr_t pointer = jsos_tls_block_init(&image, block);
-    asm volatile ("wrmsr" :: "c"(0xc0000100), "a"((uint32_t)pointer), "d"((uint32_t)(pointer >> 32)) : "memory");
+    arch_set_thread_pointer(pointer);
     jsos_tls_block_range(&image, pointer, low, high);
 }
 
@@ -166,6 +153,7 @@ extern uint8_t stack_bottom[], stack_top[];
 void jsos_main(void);
 
 void kmain(void) {
+    arch_init();
     clock_and_seed_init();
 
     void *tls_low, *tls_high;

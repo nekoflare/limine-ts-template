@@ -8,6 +8,7 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "strict": true,
+    "paths": { "arch": ["./src/arch/x86_64/arch.ts"] },
     "noEmit": true
   },
   "include": ["src"]

@@ -2,6 +2,7 @@
 //
 // To add a request: a line in the table, and an export that reads its response.
 import { asm } from "jsos:intrinsics";
+import { limineRequests } from "arch";
 import { read8, read16, read32, read64, readBytes, readString } from "./memory.ts";
 
 asm.global(`
@@ -9,19 +10,31 @@ asm.global(`
     .globl limine_\\name
 limine_\\name:
     .quad 0xc7b1dd30df4c8b88, 0x0a82e883a194f07b, \\id0, \\id1
-    .quad 0 # Revision.
-    .quad 0 # The response.
+    .quad 0 /* Revision. */
+    .quad 0 /* The response. */
     .ifnb \\parameters
     .quad \\parameters
     .endif
+    .pushsection .rodata.limine_names, "a"
+    .balign 8
+    .quad limine_\\name
+    .asciz "\\name"
+    .popsection
     .endm
+
+    .pushsection .rodata.limine_names, "a"
+    .balign 8
+    .globl limine_requests
+limine_requests:
+    .quad limine_base_revision
+    .asciz "base_revision"
+    .popsection
 
     .pushsection .limine_requests_start, "aw"
     .quad 0xf6b8f4b39de7d1ae, 0xfab91a6940fcb9cf, 0x785c6ed015d3e316, 0x181e920a7852b9d9
 
     .section .limine_requests, "aw"
     .balign 8
-    .globl limine_base_revision
 limine_base_revision:
     .quad 0xf9562b2d5c95a6c8, 0x6a7b384944536bdc, 6
 
@@ -42,19 +55,42 @@ limine_base_revision:
     limine_request bootloader_performance, 0x6b50ad9bf36d13ad, 0xdc4c7e88fc759e17
     limine_request tsc_frequency, 0x10f2ee1d87d195e4, 0xf747a2b78f6ddb31
     limine_request entropy, 0x65ea80255d5682c5, 0x9117240723f493eb, 16
+    limine_request dtb, 0xb40ddb48fb54bac7, 0x545081493f81ffb7
+    limine_request riscv_bsp_hartid, 0x1369359f025525f9, 0x2ff2a56178391bb6
 
     .section .limine_requests_end, "aw"
     .quad 0xadc0e0531bb10d03, 0x9572709f31764c62
     .popsection
+
+    .pushsection .rodata.limine_names, "a"
+    .balign 8
+    .quad 0
+    .popsection
 `);
+
+/** Where the requests are, by their names above. */
+const requests = new Map<string, number>();
+for (let at = limineRequests(), request = read64(at); request !== 0; request = read64(at)) {
+    const name = readString(at + 8);
+    requests.set(name, request);
+    at += (8 + name.length + 8) & ~7;
+}
+
+function find(name: string): number {
+    const at = requests.get(name);
+    if (at === undefined) {
+        throw new Error(`limine.ts has no request "${name}"`);
+    }
+    return at;
+}
 
 export interface Request<Response> {
     /** null if the bootloader did not respond. */
     readonly response: Response | null;
 }
 
-function request<Response>(address: number, read: (at: number) => Response): Request<Response> {
-    const at = read64(address + 40);
+function request<Response>(name: string, read: (at: number) => Response): Request<Response> {
+    const at = read64(find(name) + 40);
     return { response: at === 0 ? null : read(at) };
 }
 
@@ -63,40 +99,27 @@ function array<T>(address: number, count: number, read: (at: number) => T): T[] 
     return Array.from({ length: count }, (_, i) => read(read64(address + i * 8)));
 }
 
-const baseRevision = asm("lea limine_base_revision(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at;
-
 /** The bootloader sets the revision we ask for to 0 if it knows it. */
-export const baseRevisionSupported: boolean = read64(baseRevision + 16) === 0;
+export const baseRevisionSupported: boolean = read64(find("base_revision") + 16) === 0;
 
-export const bootloaderInfoRequest = request(
-    asm("lea limine_bootloader_info(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({
-        name: readString(read64(at + 8)),
-        version: readString(read64(at + 16)),
-    }),
-);
+export const bootloaderInfoRequest = request("bootloader_info", (at) => ({
+    name: readString(read64(at + 8)),
+    version: readString(read64(at + 16)),
+}));
 
-export const executableCmdlineRequest = request(
-    asm("lea limine_executable_cmdline(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({ cmdline: readString(read64(at + 8)) }),
-);
+export const executableCmdlineRequest = request("executable_cmdline", (at) => ({ cmdline: readString(read64(at + 8)) }));
 
 export const FIRMWARE_TYPE_X86BIOS = 0;
 export const FIRMWARE_TYPE_EFI32 = 1;
 export const FIRMWARE_TYPE_EFI64 = 2;
+export const FIRMWARE_TYPE_SBI = 3;
 
-export const firmwareTypeRequest = request(
-    asm("lea limine_firmware_type(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({ firmwareType: read64(at + 8) }),
-);
+export const firmwareTypeRequest = request("firmware_type", (at) => ({ firmwareType: read64(at + 8) }));
 
-export const hhdmRequest = request(
-    asm("lea limine_hhdm(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({
-        /** Physical memory is mapped from here on. */
-        offset: read64(at + 8),
-    }),
-);
+export const hhdmRequest = request("hhdm", (at) => ({
+    /** Physical memory is mapped from here on. */
+    offset: read64(at + 8),
+}));
 
 export const FRAMEBUFFER_RGB = 1;
 
@@ -138,19 +161,16 @@ function framebuffer(at: number) {
     };
 }
 
-export const framebufferRequest = request(
-    asm("lea limine_framebuffer(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => {
-        const framebuffers = read64(at + 16);
-        const hasModes = read64(at) >= 1;
-        return {
-            framebuffers: array(framebuffers, read64(at + 8), (fb) => ({
-                ...framebuffer(fb),
-                modes: hasModes ? array(read64(fb + 72), read64(fb + 64), videoMode) : [],
-            })),
-        };
-    },
-);
+export const framebufferRequest = request("framebuffer", (at) => {
+    const framebuffers = read64(at + 16);
+    const hasModes = read64(at) >= 1;
+    return {
+        framebuffers: array(framebuffers, read64(at + 8), (fb) => ({
+            ...framebuffer(fb),
+            modes: hasModes ? array(read64(fb + 72), read64(fb + 64), videoMode) : [],
+        })),
+    };
+});
 
 export const MEMMAP_USABLE = 0;
 export const MEMMAP_RESERVED = 1;
@@ -172,10 +192,7 @@ function memmapEntry(at: number) {
     };
 }
 
-export const memmapRequest = request(
-    asm("lea limine_memmap(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({ entries: array(read64(at + 16), read64(at + 8), memmapEntry) }),
-);
+export const memmapRequest = request("memmap", (at) => ({ entries: array(read64(at + 16), read64(at + 8), memmapEntry) }));
 
 export const MEDIA_TYPE_GENERIC = 0;
 export const MEDIA_TYPE_OPTICAL = 1;
@@ -204,81 +221,53 @@ function uuid(at: number): string {
     return `${hex(read32(at), 8)}-${hex(read16(at + 4), 4)}-${hex(read16(at + 6), 4)}-${d.slice(0, 4)}-${d.slice(4)}`;
 }
 
-export const executableFileRequest = request(
-    asm("lea limine_executable_file(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({ executableFile: file(read64(at + 8)) }),
-);
+export const executableFileRequest = request("executable_file", (at) => ({ executableFile: file(read64(at + 8)) }));
 
 /** What limine.conf has as `module_path`. */
-export const moduleRequest = request(
-    asm("lea limine_module(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({ modules: array(read64(at + 16), read64(at + 8), file) }),
-);
+export const moduleRequest = request("module", (at) => ({ modules: array(read64(at + 16), read64(at + 8), file) }));
 
-export const rsdpRequest = request(
-    asm("lea limine_rsdp(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({ address: read64(at + 8) }),
-);
+export const rsdpRequest = request("rsdp", (at) => ({ address: read64(at + 8) }));
 
-export const smbiosRequest = request(
-    asm("lea limine_smbios(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({
-        /** 0 if there is none, as the other one. */
-        entry32: read64(at + 8),
-        entry64: read64(at + 16),
-    }),
-);
+export const smbiosRequest = request("smbios", (at) => ({
+    /** 0 if there is none, as the other one. */
+    entry32: read64(at + 8),
+    entry64: read64(at + 16),
+}));
 
-export const efiSystemTableRequest = request(
-    asm("lea limine_efi_system_table(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({ address: read64(at + 8) }),
-);
+export const efiSystemTableRequest = request("efi_system_table", (at) => ({ address: read64(at + 8) }));
 
-export const efiMemmapRequest = request(
-    asm("lea limine_efi_memmap(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({
-        memmap: read64(at + 8),
-        memmapSize: read64(at + 16),
-        descSize: read64(at + 24),
-        descVersion: read64(at + 32),
-    }),
-);
+export const efiMemmapRequest = request("efi_memmap", (at) => ({
+    memmap: read64(at + 8),
+    memmapSize: read64(at + 16),
+    descSize: read64(at + 24),
+    descVersion: read64(at + 32),
+}));
 
-export const dateAtBootRequest = request(
-    asm("lea limine_date_at_boot(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({
-        /** Seconds since 1970. */
-        timestamp: read64(at + 8),
-    }),
-);
+export const dateAtBootRequest = request("date_at_boot", (at) => ({
+    /** Seconds since 1970. */
+    timestamp: read64(at + 8),
+}));
 
-export const executableAddressRequest = request(
-    asm("lea limine_executable_address(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({
-        physicalBase: read64(at + 8),
-        virtualBase: read64(at + 16),
-    }),
-);
+export const executableAddressRequest = request("executable_address", (at) => ({
+    physicalBase: read64(at + 8),
+    virtualBase: read64(at + 16),
+}));
+
+/** The device tree, where there is one. */
+export const dtbRequest = request("dtb", (at) => ({ dtbPtr: read64(at + 8) }));
+
+export const riscvBspHartidRequest = request("riscv_bsp_hartid", (at) => ({ bspHartid: read64(at + 8) }));
 
 /** In microseconds, from some point in the past. */
-export const bootloaderPerformanceRequest = request(
-    asm("lea limine_bootloader_performance(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({
-        resetUsec: read64(at + 8),
-        initUsec: read64(at + 16),
-        execUsec: read64(at + 24),
-    }),
-);
+export const bootloaderPerformanceRequest = request("bootloader_performance", (at) => ({
+    resetUsec: read64(at + 8),
+    initUsec: read64(at + 16),
+    execUsec: read64(at + 24),
+}));
 
-export const tscFrequencyRequest = request(
-    asm("lea limine_tsc_frequency(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({ frequency: read64(at + 8) }),
-);
+export const tscFrequencyRequest = request("tsc_frequency", (at) => ({ frequency: read64(at + 8) }));
 
-export const entropyRequest = request(
-    asm("lea limine_entropy(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
-    (at) => ({
-        /** Random bytes. (Those that `crypto` is seeded with are others.) */
-        values: readBytes(read64(at + 16), read64(at + 8) * 8),
-    }),
-);
+export const entropyRequest = request("entropy", (at) => ({
+    /** Random bytes. (Those that `crypto` is seeded with are others.) */
+    values: readBytes(read64(at + 16), read64(at + 8) * 8),
+}));

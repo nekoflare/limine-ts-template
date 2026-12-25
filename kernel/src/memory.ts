@@ -1,49 +1,15 @@
 // Addresses are signed, so that a number holds them exactly:
 // 0xffff800000000000 is -(2 ** 47).
-import { asm } from "jsos:intrinsics";
+import { read8 } from "arch";
 
-export function read8(address: number): number {
-    return asm.volatile("movb (%[address]), %[value]", {
-        out: { value: ["=r", "u8"] },
-        in: { address: ["r", "i64", address] },
-    }).value;
-}
-
-export function read16(address: number): number {
-    return asm.volatile("movw (%[address]), %[value]", {
-        out: { value: ["=r", "u16"] },
-        in: { address: ["r", "i64", address] },
-    }).value;
-}
-
-export function read32(address: number): number {
-    return asm.volatile("movl (%[address]), %[value]", {
-        out: { value: ["=r", "u32"] },
-        in: { address: ["r", "i64", address] },
-    }).value;
-}
-
-export function read64(address: number): number {
-    return asm.volatile("movq (%[address]), %[value]", {
-        out: { value: ["=r", "i64"] },
-        in: { address: ["r", "i64", address] },
-    }).value;
-}
-
-export function write32(address: number, value: number): void {
-    asm.volatile("movl %[value], (%[address])", {
-        in: { address: ["r", "i64", address], value: ["r", "u32", value] },
-        clobber: ["memory"],
-    });
-}
+export { read8, read16, read32, read64, write32 } from "arch";
 
 /** A copy of what's there. */
 export function readBytes(address: number, size: number): Uint8Array {
     const bytes = new Uint8Array(size);
-    asm.volatile("rep movsb", {
-        inout: { to: ["+D", "ptr", bytes], from: ["+S", "i64", address], size: ["+c", "u64", size] },
-        clobber: ["memory"],
-    });
+    for (let i = 0; i < size; i++) {
+        bytes[i] = read8(address + i);
+    }
     return bytes;
 }
 

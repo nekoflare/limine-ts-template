@@ -19,7 +19,8 @@ exceptions, promises, and the language's built-in objects.
 | `kernel/src/limine.ts` | the Limine boot protocol (below) |
 | `kernel/src/memory.ts` | reading and writing memory by address |
 | `kernel/src/jsos.d.ts` | what there is besides JavaScript: inline assembly, `print` to the serial port, `crypto`, `TextEncoder` and so on |
-| `kernel/src/env/` | what has to be there before any TypeScript can run: the entry point in assembly, and in C a stack, a heap and thread-local variables |
+| `kernel/src/env/` | what has to be there before any TypeScript can run, in C: a stack, a heap, a clock and thread-local variables |
+| `kernel/src/arch/` | what each architecture has of its own: the entry point in assembly, the serial port and the CPU's registers in C, and in TypeScript (`import ... from "arch"`) the instructions that read and write memory |
 
 Any `*.ts` file in `kernel/src/` that `main.ts` imports, directly or not, gets
 into the kernel. So do npm packages, if they need nothing of Node.js or a
@@ -57,22 +58,26 @@ for (const { base, length, type } of limine.memmapRequest.response?.entries ?? [
 | `dateAtBootRequest`, `tscFrequencyRequest` | the time of day, and how fast the CPU counts |
 | `bootloaderPerformanceRequest` | how long booting took |
 | `entropyRequest` | random bytes |
+| `dtbRequest`, `riscvBspHartidRequest` | the device tree, and RISC-V's boot hart |
 
 Not there: requests that change what the bootloader does (other processors, the
-paging mode, the stack's size, another entry point, the IOMMU), those of other
-architectures, Flanterm's parameters, and the TPM's event log.
+paging mode, the stack's size, another entry point, the IOMMU), Flanterm's
+parameters, and the TPM's event log.
 
 ### What to know when writing a kernel in it
 
 - Instructions are inline assembly, as GNU C has it, and so is every access to
-  memory that is not JavaScript's own (`memory.ts`). File-scope assembly makes
-  data at fixed places: `limine.ts` has the requests that way, and is where to
-  add one.
+  memory that is not JavaScript's own (`memory.ts`). What is one architecture's
+  belongs in its `arch.ts`, which all have with the same functions. File-scope
+  assembly makes data at fixed places: `limine.ts` has the requests that way, and
+  is where to add one.
 - A number is exact as an integer up to 2 ** 53. Addresses in the higher half
   are above that, but not if they are taken as signed: `0xffff800000000000` is
   `-(2 ** 47)`.
 - An exception that nobody catches ends in `jsos_trap()` (`env.c`), which writes
   it to the serial port: `make run QEMUFLAGS="-m 2G -serial stdio"` shows it.
+  On `aarch64` and `loongarch64` that is the one in ACPI's SPCR table, if it is a
+  PL011 or a 16550; on a machine without ACPI, nothing is printed.
 - Never run TypeScript in an interrupt handler: the runtime is not reentrant.
   Have the handler, in C or assembly, note what happened, and look at it from a
   loop.
@@ -80,7 +85,8 @@ architectures, Flanterm's parameters, and the TPM's event log.
   uses them must not end it with `hcf()`. `await` is for `async` functions: the
   top level cannot have it yet.
 - `Date`, `Math.random()` and `crypto.getRandomValues()` work: `env.c` has the time
-  of day and a seed from the bootloader, and counts on with the CPU's TSC.
+  of day and a seed from the bootloader, and counts on with the CPU's counter.
+  (The UEFI firmware that `make ARCH=riscv64 run` has does not know the date.)
 - The heap is 32 MiB, in its simplest form (`env.c`).
 
 ## How to use this?
@@ -135,17 +141,22 @@ make CFLAGS='-g -O2 -pipe -flto'
 
 Debug information is that of the TypeScript, so a debugger shows its lines.
 `JSCFLAGS=` leaves that out, and shows the C that jsc made of it
-(`kernel/obj-x86_64/main.c`).
+(`main.c` in `kernel/obj-x86_64/`).
 
 ### Architectural targets
 
 The `ARCH` make variable determines the target architecture to build the kernel
 and image for.
 
-The default `ARCH` is `x86_64`, and so far there is no other option. (jsc and its
-runtime know `aarch64`, `loongarch64`, and `riscv64`. What is missing here is the
-entry point, the thread pointer in `env.c`, a linker script, and flags in the
-makefiles.)
+The default `ARCH` is `x86_64`. Other options include: `aarch64`,
+`loongarch64`, and `riscv64`. They need a toolchain that compiles for them, such
+as Clang's:
+```
+make ARCH=aarch64 TOOLCHAIN=llvm run
+```
+
+The kernel uses floating point, as JavaScript's numbers are doubles: it needs an
+`rv64gc` CPU on `riscv64`, and one with double precision on `loongarch64`.
 
 ### Makefile targets
 
@@ -158,7 +169,8 @@ suitable to be flashed onto a USB stick or hard drive/SSD.
 Running `make run` will build the kernel and a bootable ISO (equivalent to make
 all) and then run it using `qemu` (if installed).
 
-The `run` targets use KVM if the host has it, and emulate a CPU otherwise.
+The `run` targets use KVM if the host has it and is of the same architecture, and
+emulate a CPU otherwise.
 
 Running `make run-hdd` will build the kernel and a raw HDD image (equivalent to
 make all-hdd) and then run it using `qemu` (if installed).

@@ -1,10 +1,10 @@
-import { asm } from "jsos:intrinsics";
+import { halt } from "arch";
 import * as limine from "./limine.ts";
 import { write32 } from "./memory.ts";
 
 function hcf(): never {
     for (;;) {
-        asm.volatile("hlt", { clobber: ["memory"] });
+        halt();
     }
 }
 
