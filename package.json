@@ -1,0 +1,32 @@
+{
+  "name": "limine-ts-template",
+  "private": true,
+  "type": "module",
+  "license": "0BSD",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "scripts": {
+    "postinstall": "node scripts/install.ts",
+    "build": "node scripts/build.ts",
+    "start": "node scripts/start.ts",
+    "typecheck": "tsc -p kernel && tsc -p scripts",
+    "clean": "node -e \"fs.rmSync('build', { recursive: true, force: true })\""
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "esbuild": "^0.28.2",
+    "oxc-parser": "^0.161.0",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "esbuild": false
+  },
+  "gitDependencies": {
+    "freestanding-c-hdrs": "https://github.com/osdev0/freestanding-c-hdrs.git#72a1e0986226ffbeb950c0cce9ba2ffb48ed422d",
+    "freestanding-lgrt": "https://github.com/osdev0/freestanding-lgrt.git#ad8e7c78ae2068d020358f89c01df897ed0b0959",
+    "limine-protocol": "https://github.com/Limine-Bootloader/limine-protocol.git#877c2d4c50e170575f8b8e7fbf7b8fa89b1dc157",
+    "jsc": "https://github.com/nekoflare/jsc.git#c2947d4759126efcea465e971fc7bb1e2f4c54f9",
+    "jsc-freestnd-env": "https://github.com/nekoflare/jsc-freestnd-env.git#6b728b52c066ec6170522af0846391a3af8a3e6d"
+  }
+}
