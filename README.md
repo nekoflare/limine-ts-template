@@ -1,0 +1,132 @@
+# Limine TypeScript Template
+
+This repository will demonstrate how to set up a basic kernel in TypeScript
+using Limine. It is the [Limine C template](https://github.com/Limine-Bootloader/limine-c-template)
+again, and draws the same picture.
+
+The TypeScript is compiled ahead of time: there is no JavaScript engine in the
+kernel. `tsc` checks its types, `esbuild` makes one file of it,
+[jsc](https://github.com/nekoflare/jsc) makes C of that, and the C compiler a
+kernel. It runs on [jsc-freestnd-env](https://github.com/nekoflare/jsc-freestnd-env),
+a runtime for JavaScript that needs no operating system: garbage collector,
+exceptions, promises, and the language's built-in objects.
+
+## What is where?
+
+| | |
+|---|---|
+| `kernel/src/main.ts` | the kernel, and where to begin |
+| `kernel/src/limine.ts` | the Limine boot protocol, as far as it is used |
+| `kernel/src/jsos.d.ts` | what there is besides JavaScript: inline assembly, and `print` to the serial port |
+| `kernel/src/env/` | what has to be there before any TypeScript can run: the entry point in assembly, and in C a stack, a heap and thread-local variables |
+
+Any `*.ts` file in `kernel/src/` that `main.ts` imports, directly or not, gets
+into the kernel. So do npm packages, if they need nothing of Node.js or a
+browser: `npm install` them in `kernel/`. Files in C and assembly are compiled
+and linked, too.
+
+### What to know when writing a kernel in it
+
+- Instructions are inline assembly, as GNU C has it, and so is every access to
+  memory that is not JavaScript's own (`read64()` in `limine.ts`). File-scope
+  assembly makes data at fixed places, such as the Limine requests.
+- A number is exact as an integer up to 2 ** 53. Addresses in the higher half
+  are above that, but not if they are taken as signed: `0xffff800000000000` is
+  `-(2 ** 47)`.
+- An exception that nobody catches ends in `jsos_trap()` (`env.c`), which writes
+  it to the serial port: `make run QEMUFLAGS="-m 2G -serial stdio"` shows it.
+- Never run TypeScript in an interrupt handler: the runtime is not reentrant.
+  Have the handler, in C or assembly, note what happened, and look at it from a
+  loop.
+- What promises have to do is done when the top level has ended. A kernel that
+  uses them must not end it with `hcf()`. `await` is for `async` functions: the
+  top level cannot have it yet.
+- `env.c` has everything in its simplest form: the heap is 32 MiB, `Date` says
+  that it is 1970, and random numbers are the same at each boot.
+
+## How to use this?
+
+### Dependencies
+
+Any `make` command depends on GNU make (`gmake`) and is expected to be run
+using it. This usually means using `make` on most GNU/Linux distros, or `gmake`
+on other non-GNU systems.
+
+It is recommended to build this project using a standard UNIX-like system,
+using a Clang/LLVM toolchain capable of cross compilation.
+
+Building also requires [Node.js](https://nodejs.org) (tried with 26) with `npm`, used
+to run the compilers, `git`, used to fetch the kernel's dependencies (see
+`kernel/get-deps`), `curl`, used to download the Limine release and the EDK2
+OVMF firmware images, and a C compiler for the host (`cc` by default, see the
+`HOST_CC` `make` variable), used to build the `limine` host utility.
+
+Additionally, building an ISO with `make all` requires `xorriso`, and building
+a HDD/USB image with `make all-hdd` requires `sgdisk` (usually from `gdisk` or
+`gptfdisk` packages) and `mtools`.
+
+Assembly files with the `*.S` extension are built using the same toolchain as
+the C sources. Only `*.asm` files, which are built for `x86_64` alone and of
+which the template ships none, require `nasm`. The `run` targets require
+`qemu`.
+
+### Toolchain selection
+
+The `TOOLCHAIN` and `TOOLCHAIN_PREFIX` `make` variables can be used to set the
+toolchain. `TOOLCHAIN` can be set to `llvm` to use Clang/LLVM.
+
+For example:
+```
+make TOOLCHAIN=llvm
+```
+or:
+```
+make TOOLCHAIN_PREFIX=x86_64-elf-
+```
+
+The kernel is linked through the compiler driver, using its default linker for
+GCC and LLD for Clang. A different linker can be picked by adding a `-fuse-ld=`
+option to `LDFLAGS`.
+
+Link-time optimisation can be enabled by adding `-flto` to `CFLAGS`, for
+example:
+```
+make CFLAGS='-g -O2 -pipe -flto'
+```
+
+Debug information is that of the TypeScript, so a debugger shows its lines.
+`JSCFLAGS=` leaves that out, and shows the C that jsc made of it
+(`kernel/obj-x86_64/main.c`).
+
+### Architectural targets
+
+The `ARCH` make variable determines the target architecture to build the kernel
+and image for.
+
+The default `ARCH` is `x86_64`, and so far there is no other option. (jsc and its
+runtime know `aarch64`, `loongarch64`, and `riscv64`. What is missing here is the
+entry point, the thread pointer in `env.c`, a linker script, and flags in the
+makefiles.)
+
+### Makefile targets
+
+Running `make all` will compile the kernel (from the `kernel/` directory) and
+then generate a bootable ISO image.
+
+Running `make all-hdd` will compile the kernel and then generate a raw image
+suitable to be flashed onto a USB stick or hard drive/SSD.
+
+Running `make run` will build the kernel and a bootable ISO (equivalent to make
+all) and then run it using `qemu` (if installed).
+
+Running `make run-hdd` will build the kernel and a raw HDD image (equivalent to
+make all-hdd) and then run it using `qemu` (if installed).
+
+For x86_64, the `run-bios` and `run-hdd-bios` targets are equivalent to their
+non `-bios` counterparts except that they boot `qemu` using the default SeaBIOS
+firmware instead of OVMF.
+
+## Licence
+
+That of the C template (`LICENSE`). The runtime that is linked into the kernel is
+under the MIT licence: see `kernel/jsc-freestnd-env/`.
