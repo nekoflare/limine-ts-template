@@ -16,7 +16,7 @@ exceptions, promises, and the language's built-in objects.
 | | |
 |---|---|
 | `kernel/src/main.ts` | the kernel, and where to begin |
-| `kernel/src/limine.ts` | the Limine boot protocol, as far as it is used: the requests, and what they are answered with |
+| `kernel/src/limine.ts` | the Limine boot protocol, all that the kernel uses of it: `limine.framebufferRequest.response` and so on |
 | `kernel/src/memory.ts` | reading and writing memory by address |
 | `kernel/src/jsos.d.ts` | what there is besides JavaScript: inline assembly, and `print` to the serial port |
 | `kernel/src/env/` | what has to be there before any TypeScript can run: the entry point in assembly, and in C a stack, a heap and thread-local variables |
