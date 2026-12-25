@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <limine.h>
 #include <memory.h>
 #include <exception.h>
 #include <gc.h>
@@ -77,19 +78,58 @@ void jsos_platform_free(void *p, size_t size) {
     memset(&heap_used[first], false, size / PAGE_SIZE);
 }
 
-// No clock yet: it's 1970.
+// These are in limine.ts.
+extern volatile struct limine_date_at_boot_request limine_date_at_boot;
+extern volatile struct limine_tsc_frequency_request limine_tsc_frequency;
+extern volatile struct limine_entropy_request limine_entropy;
+
+static uint64_t tsc_at_boot, tsc_frequency;
+static double ms_at_boot;
+static uint64_t seed[8];
+static size_t seed_count;
+
+static uint64_t rdtsc(void) {
+    uint32_t low, high;
+    asm volatile ("rdtsc" : "=a"(low), "=d"(high));
+    return (uint64_t)high << 32 | low;
+}
+
+// Copies the responses, as they are in memory that a kernel may reclaim.
+static void clock_and_seed_init(void) {
+    tsc_at_boot = rdtsc();
+    if (limine_tsc_frequency.response != NULL) {
+        tsc_frequency = limine_tsc_frequency.response->frequency;
+    }
+    if (limine_date_at_boot.response != NULL) {
+        ms_at_boot = limine_date_at_boot.response->timestamp * 1000.0;
+    }
+
+    // Half of the random numbers are for the seed, which nobody else is to
+    // know, and half for limine.ts.
+    struct limine_entropy_response *entropy = limine_entropy.response;
+    if (entropy != NULL) {
+        entropy->value_count /= 2;
+        seed_count = entropy->value_count < 8 ? entropy->value_count : 8;
+        memcpy(seed, entropy->values + entropy->value_count, seed_count * 8);
+    }
+}
+
+// Stands still if the bootloader could not tell the frequency.
 double jsos_platform_time_ms(void) {
-    return 0;
+    return tsc_frequency == 0 ? 0 : (rdtsc() - tsc_at_boot) * 1000.0 / tsc_frequency;
 }
 
 double jsos_platform_wall_ms(void) {
-    return 0;
+    return ms_at_boot + jsos_platform_time_ms();
 }
 
-// Nothing random yet, either: the same numbers at each boot.
+// Asked for once. 0 means that random numbers are the same at each boot.
 int jsos_platform_entropy(void *buffer, size_t n) {
-    (void)buffer, (void)n;
-    return 0;
+    size_t size = seed_count * 8 < n ? seed_count * 8 : n;
+    memset(buffer, 0, n);
+    memcpy(buffer, seed, size);
+    memset(seed, 0, sizeof(seed));
+    return size != 0;
 }
 
 // From the linker script: thread-local variables as they are at first.
@@ -126,6 +166,8 @@ extern uint8_t stack_bottom[], stack_top[];
 void jsos_main(void);
 
 void kmain(void) {
+    clock_and_seed_init();
+
     void *tls_low, *tls_high;
     tls_init(&tls_low, &tls_high);
     jsos_gc_init(stack_top, tls_low, tls_high);

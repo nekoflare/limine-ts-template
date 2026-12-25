@@ -1,4 +1,4 @@
-// What jsc has for a kernel besides JavaScript: the module "jsos:intrinsics".
+// What jsc has for a kernel besides JavaScript.
 declare module "jsos:intrinsics" {
     /** Writes a line of text (env/env.c: to the serial port). */
     export function print(value: unknown): void;
@@ -50,3 +50,24 @@ declare module "jsos:intrinsics" {
         global(template: string): void;
     };
 }
+
+declare const crypto: {
+    getRandomValues<T extends ArrayBufferView>(array: T): T;
+    randomUUID(): string;
+};
+
+declare class TextEncoder {
+    readonly encoding: string;
+    encode(input?: string): Uint8Array<ArrayBuffer>;
+    encodeInto(source: string, destination: Uint8Array): { read: number; written: number };
+}
+
+declare class TextDecoder {
+    constructor(label?: string, options?: { fatal?: boolean; ignoreBOM?: boolean });
+    readonly encoding: string;
+    readonly fatal: boolean;
+    readonly ignoreBOM: boolean;
+    decode(input?: ArrayBufferLike | ArrayBufferView, options?: { stream?: boolean }): string;
+}
+
+declare function queueMicrotask(callback: () => void): void;

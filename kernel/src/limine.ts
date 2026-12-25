@@ -41,7 +41,7 @@ limine_base_revision:
     limine_request executable_address, 0x71ba76863cc55f63, 0xb2644a48c516a487
     limine_request bootloader_performance, 0x6b50ad9bf36d13ad, 0xdc4c7e88fc759e17
     limine_request tsc_frequency, 0x10f2ee1d87d195e4, 0xf747a2b78f6ddb31
-    limine_request entropy, 0x65ea80255d5682c5, 0x9117240723f493eb, 8
+    limine_request entropy, 0x65ea80255d5682c5, 0x9117240723f493eb, 16
 
     .section .limine_requests_end, "aw"
     .quad 0xadc0e0531bb10d03, 0x9572709f31764c62
@@ -278,7 +278,7 @@ export const tscFrequencyRequest = request(
 export const entropyRequest = request(
     asm("lea limine_entropy(%%rip), %[at]", { out: { at: ["=r", "i64"] } }).at,
     (at) => ({
-        /** Random bytes. */
+        /** Random bytes. (Those that `crypto` is seeded with are others.) */
         values: readBytes(read64(at + 16), read64(at + 8) * 8),
     }),
 );

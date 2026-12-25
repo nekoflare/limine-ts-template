@@ -18,7 +18,7 @@ exceptions, promises, and the language's built-in objects.
 | `kernel/src/main.ts` | the kernel, and where to begin |
 | `kernel/src/limine.ts` | the Limine boot protocol (below) |
 | `kernel/src/memory.ts` | reading and writing memory by address |
-| `kernel/src/jsos.d.ts` | what there is besides JavaScript: inline assembly, and `print` to the serial port |
+| `kernel/src/jsos.d.ts` | what there is besides JavaScript: inline assembly, `print` to the serial port, `crypto`, `TextEncoder` and so on |
 | `kernel/src/env/` | what has to be there before any TypeScript can run: the entry point in assembly, and in C a stack, a heap and thread-local variables |
 
 Any `*.ts` file in `kernel/src/` that `main.ts` imports, directly or not, gets
@@ -79,8 +79,9 @@ architectures, Flanterm's parameters, and the TPM's event log.
 - What promises have to do is done when the top level has ended. A kernel that
   uses them must not end it with `hcf()`. `await` is for `async` functions: the
   top level cannot have it yet.
-- `env.c` has everything in its simplest form: the heap is 32 MiB, `Date` says
-  that it is 1970, and random numbers are the same at each boot.
+- `Date`, `Math.random()` and `crypto.getRandomValues()` work: `env.c` has the time
+  of day and a seed from the bootloader, and counts on with the CPU's TSC.
+- The heap is 32 MiB, in its simplest form (`env.c`).
 
 ## How to use this?
 
