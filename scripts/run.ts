@@ -18,10 +18,10 @@ export function run(command: readonly string[], { quiet = false } = {}): Promise
             console.error(error.code === "ENOENT" ? `${program} is not installed` : error.message);
             process.exit(1);
         });
-        child.on("close", (code) => {
+        child.on("close", (code, signal) => {
             if (code !== 0) {
                 process.stderr.write(Buffer.concat(said));
-                console.error(`${program} failed${process.env.VERBOSE ? `: ${command.join(" ")}` : " (VERBOSE=1 shows the command)"}`);
+                console.error(`${program} ${signal ? `was killed by ${signal}` : "failed"}${process.env.VERBOSE ? `: ${command.join(" ")}` : " (VERBOSE=1 shows the command)"}`);
                 process.exit(1);
             }
             resolve(Buffer.concat(said).toString());
