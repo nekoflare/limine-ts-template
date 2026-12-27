@@ -23,6 +23,23 @@ export function read64(address: number): number {
     return memory.getInt32(address - HHDM + 4, true) * 2 ** 32 + memory.getUint32(address - HHDM, true);
 }
 
+export function read64Halves(address: number): { high: number; low: number } {
+    return { high: read32(address + 4), low: read32(address) };
+}
+
+export function write8(address: number, value: number): void {
+    memory.setUint8(address - HHDM, value);
+}
+
+export function write16(address: number, value: number): void {
+    memory.setUint16(address - HHDM, value, true);
+}
+
 export function write32(address: number, value: number): void {
     memory.setUint32(address - HHDM, value, true);
+}
+
+export function write64Halves(address: number, high: number, low: number): void {
+    write32(address, low);
+    write32(address + 4, high);
 }

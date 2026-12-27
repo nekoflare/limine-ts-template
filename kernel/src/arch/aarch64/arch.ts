@@ -37,9 +37,40 @@ export function read64(address: number): number {
     }).value;
 }
 
+/** The upper and the lower 32 bits, by one load. */
+export function read64Halves(address: number): { high: number; low: number } {
+    const { high, low } = asm.volatile("ldr %[low], [%[address]]; lsr %[high], %[low], #32; and %[low], %[low], #0xffffffff", {
+        out: { high: ["=r", "u64"], low: ["=r", "u64"] },
+        in: { address: ["r", "i64", address] },
+    });
+    return { high, low };
+}
+
+export function write8(address: number, value: number): void {
+    asm.volatile("strb %w[value], [%[address]]", {
+        in: { address: ["r", "i64", address], value: ["r", "u8", value] },
+        clobber: ["memory"],
+    });
+}
+
+export function write16(address: number, value: number): void {
+    asm.volatile("strh %w[value], [%[address]]", {
+        in: { address: ["r", "i64", address], value: ["r", "u16", value] },
+        clobber: ["memory"],
+    });
+}
+
 export function write32(address: number, value: number): void {
     asm.volatile("str %w[value], [%[address]]", {
         in: { address: ["r", "i64", address], value: ["r", "u32", value] },
         clobber: ["memory"],
+    });
+}
+
+/** By one store. The halves are unsigned. */
+export function write64Halves(address: number, high: number, low: number): void {
+    asm.volatile("orr x9, %[low], %[high], lsl #32; str x9, [%[address]]", {
+        in: { address: ["r", "i64", address], high: ["r", "u64", high], low: ["r", "u64", low] },
+        clobber: ["x9", "memory"],
     });
 }

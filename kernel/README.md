@@ -90,6 +90,9 @@ Whatever is not in that memory is not mapped, as the address 0: using it throws 
 - A number is exact as an integer up to 2 ** 53. Addresses in the higher half
   are above that, but not if they are taken as signed: `0xffff800000000000` is
   `-(2 ** 47)`.
+- `read64()` gives such a number, and so rounds what does not fit, as a page
+  table's entry with its highest bit set: it loses the lowest ones. Read those with
+  `readBig64()`, and calculate with BigInts. `write64()` takes both.
 - An exception that nobody catches ends in `jsos_trap()` (`env.c`), which writes
   it to the serial port, which `npm start` shows in the terminal.
   On `aarch64` and `loongarch64` that is the one in ACPI's SPCR table, if it is a
